@@ -158,6 +158,23 @@ class ClientSideVehicleInterface:
             self._gear,
         )
         with self._lock:
+            # CARLA's Ackermann controller leaves hand_brake untouched. If an external
+            # hold phase (e.g. autoware_carla_scenario init) left hand_brake latched
+            # while a non-zero speed is commanded, release hand_brake for this tick
+            # without clobbering it via apply_ackermann_control. Setting gear=1 ensures
+            # CARLA's client-side control deduplication transmits the release even on a
+            # handle that has not previously sent a VehicleControl.
+            if abs(values["speed"]) > 0.0 and self._ego.get_control().hand_brake is True:
+                self._ego.apply_control(
+                    self._carla.VehicleControl(
+                        throttle=0.0,
+                        brake=0.0,
+                        hand_brake=False,
+                        manual_gear_shift=False,
+                        gear=1,
+                    )
+                )
+                return
             self._ego.apply_ackermann_control(self._carla.VehicleAckermannControl(**values))
 
     def _on_tick(self, snapshot):
