@@ -30,6 +30,12 @@ nothing is within the distance threshold, the head is left unmatched and reporte
 guessed. Unmatched heads can then be pinned individually via the id-map override instead
 of hand-authoring the whole table.
 
+Heads that sit on the same spot are one physical head. Some maps give each regulatory
+element its own copy of a shared head (Town10HD_Opt's lanelet2 map has 43 such pairs, 0.0 m
+apart) instead of referencing one way from all of them. The matcher merges heads closer
+than ``colocated_distance`` into one head of all their regulatory elements before ranking,
+so a copied head resolves like a shared one rather than as a tie between the copies.
+
 Coordinates
 -----------
 lanelet2 node ``local_x``/``local_y`` tags are the Autoware map-frame coordinates (for an
@@ -44,11 +50,14 @@ import math
 import xml.etree.ElementTree as ET
 
 # Immutable per-run matching context, so the per-head classifier takes one context
-# argument instead of a long parameter list. ``head_items`` is the map heads
-# pre-materialised as [(way_id, (x, y)), ...] so it is built once, not per head.
-_MatchContext = namedtuple(
-    "_MatchContext", ["map_lights", "head_items", "distance_threshold", "ambiguity_ratio"]
-)
+# argument instead of a long parameter list. ``heads`` is the map's physical heads (copies
+# on the same spot merged) pre-materialised as [((x, y), frozenset(group_ids)), ...] so it
+# is built once, not per CARLA head.
+_MatchContext = namedtuple("_MatchContext", ["heads", "distance_threshold", "ambiguity_ratio"])
+
+# Heads closer than this [m] are one physical head (see the module docstring). Two distinct
+# light heads are never this close; copies of one head are 0.0 m apart.
+DEFAULT_COLOCATED_DISTANCE = 0.1
 
 
 class MapTrafficLights:
@@ -243,14 +252,32 @@ def _is_ambiguous(nearest_dist, second_dist, ambiguity_ratio):
     ``second_dist`` is the distance to the closest head resolving to a different answer,
     or None when there is none. A tie has no winner -- which head ranks first would come
     down to the order the ways appear in the .osm -- so equal distances are ambiguous
-    whatever the ratio, including two heads sitting on the same point where the ratio
-    test degenerates to ``0 > 0``.
+    whatever the ratio. Heads on the same point do not tie: they are merged into one
+    physical head beforehand (:func:`_physical_heads`).
     """
     if second_dist is None:
         return False
     if nearest_dist >= second_dist:
         return True
     return nearest_dist > ambiguity_ratio * second_dist
+
+
+def _physical_heads(map_lights, colocated_distance):
+    """The map's heads with those closer than ``colocated_distance`` merged into one.
+
+    Returns [((x, y), frozenset(group_ids)), ...], one entry per physical head, carrying the
+    groups of every way merged into it, in the map's order (the first way's position).
+    """
+    merged = []  # [[(x, y), set(group_ids)], ...]
+    for way_id, pos in map_lights.head_positions.items():
+        groups = map_lights.head_groups[way_id]
+        for head in merged:
+            if _distance(head[0], pos) <= colocated_distance:
+                head[1].update(groups)
+                break
+        else:
+            merged.append([pos, set(groups)])
+    return [(pos, frozenset(groups)) for pos, groups in merged]
 
 
 def _classify_head(head, ctx):
@@ -265,30 +292,26 @@ def _classify_head(head, ctx):
     entry = {"status": None, "actor_id": actor_id, "opendrive_id": opendrive_id}
 
     ranked = sorted(
-        ((_distance(point, pos), way_id) for way_id, pos in ctx.head_items),
+        ((_distance(point, pos), groups) for pos, groups in ctx.heads),
         key=lambda item: item[0],
     )
     if not ranked:
         entry["status"] = MatchResult.NO_HEAD
         return entry, None
 
-    nearest_dist, nearest_way = ranked[0]
+    nearest_dist, nearest_groups = ranked[0]
     entry["nearest"] = nearest_dist
     if nearest_dist > ctx.distance_threshold:
         entry["status"] = MatchResult.TOO_FAR
         return entry, None
 
-    nearest_groups = ctx.map_lights.head_groups[nearest_way]
     # Closest head that would resolve to a *different answer* than the winner. A head
     # is a genuine alternative unless its group set is exactly equal to the winner's:
     # only then does matching it publish the same group ids, so a neighbouring head of
     # the same approach is ignored, while an overlapping-but-unequal or disjoint set
     # (e.g. {500, 501} vs {501}, or the light across the intersection) still makes the
     # match ambiguous.
-    second_dist = next(
-        (d for d, way_id in ranked[1:] if ctx.map_lights.head_groups[way_id] != nearest_groups),
-        None,
-    )
+    second_dist = next((d for d, groups in ranked[1:] if groups != nearest_groups), None)
     entry["second"] = second_dist
     if _is_ambiguous(nearest_dist, second_dist, ctx.ambiguity_ratio):
         entry["status"] = MatchResult.AMBIGUOUS
@@ -305,6 +328,7 @@ def match_traffic_lights(
     map_lights,
     distance_threshold=5.0,
     ambiguity_ratio=0.6,
+    colocated_distance=DEFAULT_COLOCATED_DISTANCE,
 ):
     """Match CARLA light heads to lanelet2 heads by position.
 
@@ -326,14 +350,17 @@ def match_traffic_lights(
         its own head, so ``nearest_dist`` is tiny) even when another signal is only a
         metre or two away, while still rejecting a light that falls roughly midway
         between two genuinely different signals. Lower is stricter.
+    colocated_distance : float
+        Map heads closer than this (metres) are one physical head and resolve to the
+        regulatory elements of all of them (copies of a shared head, see the module
+        docstring).
 
     Returns
     -------
     MatchResult
     """
     ctx = _MatchContext(
-        map_lights=map_lights,
-        head_items=list(map_lights.head_positions.items()),  # [(way_id, (x, y)), ...]
+        heads=_physical_heads(map_lights, colocated_distance),
         distance_threshold=distance_threshold,
         ambiguity_ratio=ambiguity_ratio,
     )

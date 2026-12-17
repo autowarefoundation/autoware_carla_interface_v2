@@ -77,14 +77,39 @@ def test_overlapping_but_unequal_group_sets_are_ambiguous():
     assert _status(result, "a") == MatchResult.AMBIGUOUS
 
 
-def test_coincident_heads_with_different_groups_are_ambiguous():
-    # Two heads of different signals at the same point: both distances are 0, so the
-    # ratio test alone (0 > ratio * 0) would accept whichever way the .osm happens to
-    # list first. An exact tie has no winner and must be reported instead.
+def test_coincident_copies_of_a_head_resolve_to_all_their_groups():
+    # Two ways on the same point, each referenced by its own regulatory element: copies
+    # of one physical head (Town10HD_Opt's map does this instead of sharing one way).
+    # They are one head of both elements, not a tie between two signals.
     m = _map({"w1": ((0.0, 0.0), {1}), "w2": ((0.0, 0.0), {2})})
     result = match_traffic_lights([("a", None, (0.0, 0.0))], m)
-    assert "a" not in result.assignments
+    assert result.assignments["a"] == [1, 2]
+    assert _status(result, "a") == MatchResult.MATCHED
+
+
+def test_copied_heads_of_one_light_with_a_second_copied_head_nearby():
+    # The Town10HD_Opt layout: a light with two heads above the lanes (2 m apart), each
+    # head copied for the two regulatory elements. The CARLA light (the mean of its light
+    # boxes) lies between them; every head resolves to the same {1, 2}, so it matches.
+    m = _map(
+        {
+            "w1": ((0.0, 0.0), {1}),
+            "w2": ((0.0, 0.0), {2}),
+            "w3": ((0.0, 2.0), {1}),
+            "w4": ((0.0, 2.0), {2}),
+        }
+    )
+    result = match_traffic_lights([("a", None, (0.2, 0.8))], m)
+    assert result.assignments["a"] == [1, 2]
+
+
+def test_heads_just_apart_are_not_merged():
+    # Heads 0.5 m apart are two heads, even when the light is right between them.
+    m = _map({"w1": ((0.0, 0.0), {1}), "w2": ((0.5, 0.0), {2})})
+    result = match_traffic_lights([("a", None, (0.25, 0.0))], m)
     assert _status(result, "a") == MatchResult.AMBIGUOUS
+    merged = match_traffic_lights([("a", None, (0.25, 0.0))], m, colocated_distance=0.6)
+    assert merged.assignments["a"] == [1, 2]
 
 
 def test_clear_winner_over_nearby_disjoint_head_still_matches():
