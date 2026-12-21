@@ -41,6 +41,11 @@ a car:
   clock starts. When the ignition goes off the route is cleared and Autoware
   stopped.
 
+With ``lifecycle_only`` (``vehicle_interface:=pacmod`` of the launch file) a real
+vehicle driver has the vehicle CAN, and this node keeps the lifecycle alone:
+``PowerMode`` and ``EcuStatus``, now of ``config/hils/hils_vehicle.dbc``. Engaging
+then also enables Autoware's control, which the PACMod's enable follows.
+
 Nothing here talks to CARLA: the node only sees the CAN, as the ECU would.
 """
 
@@ -108,7 +113,7 @@ class Settle:
         return now - self.since >= self.hold
 
 
-def _package_file(*parts) -> str:
+def package_file(*parts) -> str:
     from ament_index_python.packages import get_package_share_directory
 
     return os.path.join(get_package_share_directory("autoware_carla_interface_v2"), *parts)
@@ -146,7 +151,9 @@ def main(args=None):
             super().__init__("hils_vehicle_interface")
             p = self.declare_parameter
             self.can_url = p("can_url", "can://vcan0").value
-            self.dbc_file = p("dbc_file", "").value or _package_file("config", "hils", "carla_autoware.dbc")
+            self.lifecycle_only = p("lifecycle_only", False).value
+            dbc = "hils_vehicle.dbc" if self.lifecycle_only else "carla_autoware.dbc"
+            self.dbc_file = p("dbc_file", "").value or package_file("config", "hils", dbc)
             self.max_steer_angle = p("max_steer_angle", MKZ_MAX_STEER_ANGLE).value
             self.command_rate = p("command_rate_hz", 50.0).value
             self.goal = (p("goal_x", 0.0).value, p("goal_y", 0.0).value, p("goal_yaw", 0.0).value)
@@ -178,13 +185,14 @@ def main(args=None):
             group = ReentrantCallbackGroup()
             qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
             latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-            pub = lambda t, name: self.create_publisher(t, name, qos)  # noqa: E731
-            self.pub_velocity = pub(VelocityReport, "/vehicle/status/velocity_status")
-            self.pub_steering = pub(SteeringReport, "/vehicle/status/steering_status")
-            self.pub_gear = pub(GearReport, "/vehicle/status/gear_status")
-            self.pub_mode = pub(ControlModeReport, "/vehicle/status/control_mode")
-            self.pub_turn = pub(TurnIndicatorsReport, "/vehicle/status/turn_indicators_status")
-            self.pub_hazard = pub(HazardLightsReport, "/vehicle/status/hazard_lights_status")
+            if not self.lifecycle_only:
+                pub = lambda t, name: self.create_publisher(t, name, qos)  # noqa: E731
+                self.pub_velocity = pub(VelocityReport, "/vehicle/status/velocity_status")
+                self.pub_steering = pub(SteeringReport, "/vehicle/status/steering_status")
+                self.pub_gear = pub(GearReport, "/vehicle/status/gear_status")
+                self.pub_mode = pub(ControlModeReport, "/vehicle/status/control_mode")
+                self.pub_turn = pub(TurnIndicatorsReport, "/vehicle/status/turn_indicators_status")
+                self.pub_hazard = pub(HazardLightsReport, "/vehicle/status/hazard_lights_status")
             # The GNSS pose gnss_poser makes of the receiver's NavSatFix: Autoware
             # initializes from it, and this node only waits for it to flow.
             self.gnss_seen = None
@@ -211,6 +219,7 @@ def main(args=None):
             self.srv_route = self.create_client(SetRoutePoints, "/api/routing/set_route_points", callback_group=group)
             self.srv_clear = self.create_client(ClearRoute, "/api/routing/clear_route", callback_group=group)
             self.srv_autonomous = self.create_client(ChangeOperationMode, "/api/operation_mode/change_to_autonomous", callback_group=group)
+            self.srv_enable = self.create_client(ChangeOperationMode, "/api/operation_mode/enable_autoware_control", callback_group=group)
             self.srv_stop = self.create_client(ChangeOperationMode, "/api/operation_mode/change_to_stop", callback_group=group)
 
             self.channel = hilspy.open(self.can_url, f"dbc:{self.dbc_file}")
@@ -218,12 +227,14 @@ def main(args=None):
             self.running = True
             self.receiver = threading.Thread(target=self._receive, daemon=True)
             self.receiver.start()
-            self.create_timer(1.0 / self.command_rate, self._send_command, callback_group=group)
+            if not self.lifecycle_only:
+                self.create_timer(1.0 / self.command_rate, self._send_command, callback_group=group)
             self.create_timer(0.1, self._send_status, callback_group=group)
             # The CAN carries VehicleStatus at 100 Hz: the receiver
             # only stores them, and Autoware gets them at these rates, so the
             # receiver keeps up and PowerMode is never read late.
-            self.create_timer(1.0 / self.status_rate, self._publish_vehicle_status, callback_group=group)
+            if not self.lifecycle_only:
+                self.create_timer(1.0 / self.status_rate, self._publish_vehicle_status, callback_group=group)
 
         # ------------------------------------------------------- Autoware -> CAN
         def _on_control(self, msg):
@@ -378,6 +389,11 @@ def main(args=None):
                     self.get_logger().error("Autonomous mode never became available")
                     return
                 if not self._call(self.srv_autonomous, ChangeOperationMode.Request(), "change to autonomous", session):
+                    return
+                # hils_vehicle_interface's own car is always under Autoware's
+                # control; a real driver's has to be asked for it.
+                if self.lifecycle_only and not self._call(
+                        self.srv_enable, ChangeOperationMode.Request(), "enable autoware control", session):
                     return
             if session == self.session:
                 self.get_logger().info("Autoware engaged")

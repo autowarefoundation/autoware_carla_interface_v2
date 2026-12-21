@@ -1,0 +1,29 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: SIM ECU ADS
+
+BO_ 1792 VehicleState: 8 SIM
+ SG_ Speed : 0|16@1- (0.01,0) [-327.68|327.67] "m/s" ECU
+ SG_ Steer : 16|16@1- (0.0001,0) [-1|1] "" ECU
+ SG_ YawRate : 32|16@1- (0.0001,0) [-3.2768|3.2767] "rad/s" ECU
+
+BO_ 1808 PowerMode: 8 SIM
+ SG_ Ignition : 0|1@1+ (1,0) [0|1] "" ECU,ADS
+
+BO_ 1824 ActuatorCmd: 8 ECU
+ SG_ Throttle : 0|16@1+ (0.0001,0) [0|1] "" SIM
+ SG_ Brake : 16|16@1+ (0.0001,0) [0|1] "" SIM
+ SG_ Steer : 32|16@1- (0.0001,0) [-1|1] "" SIM
+ SG_ Reverse : 48|1@1+ (1,0) [0|1] "" SIM
+
+BO_ 1840 EcuStatus: 8 ADS
+ SG_ Ready : 0|1@1+ (1,0) [0|1] "" SIM
+ SG_ Engaged : 1|1@1+ (1,0) [0|1] "" SIM
+
+CM_ "The simulated car's own side of the PACMod: what its sensors measure and its actuators do, and the scenario's lifecycle. The ids are above every PACMod one (0x600 is the last), so both share a bus.";
+CM_ BO_ 1792 "Ego state, from scenario-hils signals: Speed = longitudinal_velocity, Steer = CARLA steer (positive right).";
+CM_ BO_ 1824 "What hils_pacmod_ecu drives the car with: CARLA's VehicleControl.";

@@ -1,0 +1,20 @@
+# What vehicle_interface:=pacmod of autoware_hils.launch.xml needs besides Autoware:
+#   vcs import src < pacmod.repos
+repositories:
+  # Newer than the one Autoware pins, whose sender is not heard on its own PC.
+  sensor_component/ros2_socketcan:
+    type: git
+    url: https://github.com/autowarefoundation/ros2_socketcan.git
+    version: 1.4.0
+  vehicle/external/pacmod3:
+    type: git
+    url: https://github.com/astuff/pacmod3.git
+    version: 6fc11d50ead28cce70bb76571c55ea08f89ce2c7
+  vehicle/external/pacmod3_msgs:
+    type: git
+    url: https://github.com/astuff/pacmod3_msgs.git
+    version: 1.0.0
+  vehicle/external/pacmod_interface:
+    type: git
+    url: https://github.com/tier4/pacmod_interface.git
+    version: a8edf645455caefe38ca5afe5874530ad720cd4c

@@ -211,6 +211,35 @@ engages and drives the ego about 90 m to its goal at up to 4.3 m/s without a sto
 NDT and the EKF are within 10 ms of CARLA's ground truth. Known so far: the drive ends about
 5 m past the goal.
 
+### The vehicle through a real drive-by-wire stack (PACMod)
+
+`hils_vehicle_interface` speaks a CAN of this package's own. With `vehicle_interface:=pacmod`
+Autoware drives through the open vehicle stack of a car with an AutonomouStuff PACMod instead,
+the same packages such a car runs, and only the unit itself is simulated:
+
+```text
+control_cmd -> raw_vehicle_cmd_converter -> pacmod_interface -> pacmod3 -> ros2_socketcan
+   -> vcan0 (config/hils/pacmod.dbc) -> hils_pacmod_ecu -> (hils_vehicle.dbc) -> scenario-hils -> CARLA
+```
+
+`hils_pacmod_ecu` obeys commands only while enabled and arriving, shifts only at standstill with
+the brake on, limits the steering wheel's rate and turns it through the gear ratio
+`pacmod_interface` assumes. `hils_vehicle_interface` keeps the scenario's lifecycle alone
+(`lifecycle_only`). The bridge drives the pedals (`commands.mode: control`).
+
+```bash
+vcs import src < src/simulator/autoware_carla_interface_v2/autoware_carla_interface_v2/pacmod.repos
+colcon build --symlink-install --packages-up-to pacmod3 pacmod_interface ros2_socketcan
+
+scenario-hils config/hils/scenario-hils-pacmod.yaml
+ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interface:=pacmod map_path:=...
+```
+
+- `pacmod.repos` also raises ros2_socketcan to 1.4.0: the sender of the version Autoware pins turns
+  the CAN socket's loopback off, so no other process of the same PC hears it.
+- Tested over `vcan0` against a point-mass car, not yet in CARLA. The pedal maps
+  (`raw_vehicle_cmd_converter_param_path`) are the converter's defaults, not measured on CARLA's MKZ.
+
 ## Parameters
 
 | Name                                                        | Default                                                          | Description                                                                                                                             |
