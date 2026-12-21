@@ -68,18 +68,20 @@
     </node>
   </group>
 
-  <!-- The traffic light camera: the usb_cam driver, on the V4L2 device the bridge fills -->
+  <!-- The traffic light camera: a V4L2 camera driver, on the device the bridge fills.
+       Not usb_cam: it refuses a v4l2loopback that does not report V4L2_CAP_TIMEPERFRAME,
+       as the one of Ubuntu's 6.8 kernel. -->
   <group if="$(eval '&quot;$(var camera_device)&quot; != &quot;&quot;')">
     <push-ros-namespace namespace="/sensing/camera/traffic_light"/>
-    <node pkg="usb_cam" exec="usb_cam_node_exe" name="usb_cam" output="screen">
+    <node pkg="v4l2_camera" exec="v4l2_camera_node" name="v4l2_camera" output="screen">
       <param name="video_device" value="$(var camera_device)"/>
-      <param name="pixel_format" value="yuyv2rgb"/>
-      <param name="image_width" value="1920"/>
-      <param name="image_height" value="1080"/>
-      <param name="framerate" value="10.0"/>
-      <param name="frame_id" value="traffic_light_left_camera/camera_optical_link"/>
-      <param name="camera_name" value="traffic_light"/>
+      <param name="pixel_format" value="YUYV"/>
+      <param name="output_encoding" value="rgb8"/>
+      <param name="image_size" value="[1920, 1080]"/>
+      <param name="camera_frame_id" value="traffic_light_left_camera/camera_optical_link"/>
       <param name="camera_info_url" value="package://autoware_carla_interface_v2/config/hils/traffic_light_camera_info.yaml"/>
+      <!-- Raw only: Autoware's decompressor would publish a compressed one on image_raw again -->
+      <param name="image_raw.enable_pub_plugins" value="['image_transport/raw']"/>
     </node>
   </group>
 
@@ -146,6 +148,37 @@
     <include file="$(find-pkg-share autoware_raw_vehicle_cmd_converter)/launch/raw_vehicle_converter.launch.xml">
       <arg name="config_file" value="$(var raw_vehicle_cmd_converter_param_path)"/>
     </include>
+  </group>
+
+  <!-- With the camera, traffic light recognition as on a car: the fine detector finds the
+       heads in the map's ROIs. e2e_simulator.launch.xml fixes the rough one, which
+       classifies the whole ROI and loses a head of some 10 pixels in it, and the fine
+       launch file is for the two cameras of another vehicle. So recognition is off there
+       (use_traffic_light_recognition is read by component_traffic_light.launch.xml) and
+       here for this camera. -->
+  <let name="use_traffic_light_recognition" value="$(eval '&quot;$(var camera_device)&quot; == &quot;&quot;')"/>
+  <group if="$(eval '&quot;$(var camera_device)&quot; != &quot;&quot;')">
+    <push-ros-namespace namespace="perception"/>
+    <push-ros-namespace namespace="traffic_light_recognition"/>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_detector_fine.launch.xml">
+        <arg name="camera_namespace" value="traffic_light"/>
+        <arg name="enable_image_decompressor" value="false"/>
+        <arg name="data_path" value="$(var data_path)"/>
+        <arg name="map_based_detector_param_path" value="$(find-pkg-share autoware_perception_config)/config/traffic_light_recognition/traffic_light_map_based_detector/base_traffic_light_map_based_detector.param.yaml"/>
+      </include>
+    </group>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_occlusion_predictor.launch.xml">
+        <arg name="camera_namespace" value="traffic_light"/>
+        <arg name="input/cloud" value="/sensing/lidar/top/pointcloud_raw_ex"/>
+      </include>
+    </group>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_fusion.launch.xml">
+        <arg name="camera_namespaces" value="[traffic_light]"/>
+      </include>
+    </group>
   </group>
 
   <!-- Autoware, without a simulator interface: the vehicle is on the CAN -->
