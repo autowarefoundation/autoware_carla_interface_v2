@@ -26,8 +26,9 @@
     <choice value="hils"/>
     <choice value="pacmod"/>
   </arg>
+  <arg name="camera_device" default="" description="The traffic light camera's V4L2 device (scenario-hils-pacmod.yaml: /dev/video10); empty: no camera, so pass launch_traffic_light_module:=false"/>
   <arg name="can_interface" default="vcan0" description="vehicle_interface:=pacmod: the interface of can_url"/>
-  <arg name="raw_vehicle_cmd_converter_param_path" default="$(find-pkg-share autoware_raw_vehicle_cmd_converter)/config/raw_vehicle_cmd_converter.param.yaml"
+  <arg name="raw_vehicle_cmd_converter_param_path" default="$(find-pkg-share autoware_carla_interface_v2)/config/hils/raw_vehicle_cmd_converter.param.yaml"
        description="vehicle_interface:=pacmod: the pedal maps, from acceleration to throttle and brake"/>
   <arg name="can_url" default="can://vcan0" description="The vehicle CAN the bridge writes (scenario-hils.yaml's vehicle_can)"/>
   <arg name="imu_can_interface" default="vcan0" description="The CAN the bridge writes the Tamagawa IMU's frames to (scenario-hils.yaml's imu_can)"/>
@@ -64,6 +65,21 @@
       <param name="return_mode" value="Strongest"/>
       <!-- pandar_points is PointXYZIRCAEDT, what Autoware's preprocessing reads -->
       <remap from="pandar_points" to="pointcloud_raw_ex"/>
+    </node>
+  </group>
+
+  <!-- The traffic light camera: the usb_cam driver, on the V4L2 device the bridge fills -->
+  <group if="$(eval '&quot;$(var camera_device)&quot; != &quot;&quot;')">
+    <push-ros-namespace namespace="/sensing/camera/traffic_light"/>
+    <node pkg="usb_cam" exec="usb_cam_node_exe" name="usb_cam" output="screen">
+      <param name="video_device" value="$(var camera_device)"/>
+      <param name="pixel_format" value="yuyv2rgb"/>
+      <param name="image_width" value="1920"/>
+      <param name="image_height" value="1080"/>
+      <param name="framerate" value="10.0"/>
+      <param name="frame_id" value="traffic_light_left_camera/camera_optical_link"/>
+      <param name="camera_name" value="traffic_light"/>
+      <param name="camera_info_url" value="package://autoware_carla_interface_v2/config/hils/traffic_light_camera_info.yaml"/>
     </node>
   </group>
 

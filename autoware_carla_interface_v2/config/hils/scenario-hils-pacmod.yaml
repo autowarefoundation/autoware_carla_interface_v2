@@ -1,7 +1,7 @@
 # scenario-hils configuration (autoware_carla_scenario, docs/hils.md) for
 # Autoware as the ECU behind a PACMod drive-by-wire unit:
-# launch/autoware_hils.launch.xml vehicle_interface:=pacmod on this PC. Everything
-# but the vehicle CAN is scenario-hils.yaml's.
+# launch/autoware_hils.launch.xml vehicle_interface:=pacmod on this PC. Beside
+# the vehicle CAN it adds the traffic light camera; the rest is scenario-hils.yaml's.
 #
 #   scenario-hils scenario-hils-pacmod.yaml              (resident)
 #   uv run scenario ego.entity=hils hils.host=<this PC> ...
@@ -118,6 +118,17 @@ devices:
         dropoff_general_rate: 0.0
         dropoff_zero_intensity: 0.0
       intensity_scale: 255
+
+  # The traffic light camera, as a V4L2 device usb_cam opens like any camera
+  # (hilspy built with `v4l2`, /dev/video10 of v4l2loopback): where the sensor
+  # kit has traffic_light_left_camera, in the vehicle's (CARLA actor) frame.
+  traffic_light_camera:
+    url: v4l2:///dev/video10?format=BGRA&width=1920&height=1080&fps=10
+    sensor:
+      blueprint: sensor.camera.rgb
+      transform: {x: -0.44797, y: -0.01562, z: 1.89924, roll: -0.0573, pitch: -0.8594, yaw: 2.0856}
+      attributes: {image_size_x: 1920, image_size_y: 1080, fov: 90, sensor_tick: 0.1}
+      encoding: bgra
 
 lifecycle:
   startup:

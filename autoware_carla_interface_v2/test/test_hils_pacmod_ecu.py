@@ -228,7 +228,7 @@ def test_the_actuators_fit_the_cars_frame():
     assert got.fields == pytest.approx(sent, abs=1e-4)
 
 
-def test_the_two_bridge_configurations_differ_only_in_the_vehicle():
+def test_the_two_bridge_configurations_differ_only_in_the_vehicle_and_the_camera():
     plain, pacmod = (
         yaml.safe_load(open(os.path.join(CONFIG, name)))
         for name in ("scenario-hils.yaml", "scenario-hils-pacmod.yaml"))
@@ -236,6 +236,7 @@ def test_the_two_bridge_configurations_differ_only_in_the_vehicle():
     plain.pop("commands")
     for config in (plain, pacmod):
         config["devices"].pop("vehicle_can")
+    pacmod["devices"].pop("traffic_light_camera")
     assert pacmod == plain
 
 
@@ -245,3 +246,14 @@ def test_no_can_id_is_used_twice_on_the_bus():
         with open(os.path.join(CONFIG, name)) as dbc:
             ids += [int(line.split()[1]) for line in dbc if line.startswith("BO_ ")]
     assert len(ids) == len(set(ids))
+
+
+def test_the_camera_info_is_the_bridges_camera():
+    with open(os.path.join(CONFIG, "scenario-hils-pacmod.yaml")) as config:
+        camera = yaml.safe_load(config)["devices"]["traffic_light_camera"]["sensor"]["attributes"]
+    with open(os.path.join(CONFIG, "traffic_light_camera_info.yaml")) as info:
+        info = yaml.safe_load(info)
+    width, height = camera["image_size_x"], camera["image_size_y"]
+    focal = width / 2 / math.tan(math.radians(camera["fov"]) / 2)
+    assert (info["image_width"], info["image_height"]) == (width, height)
+    assert info["camera_matrix"]["data"] == pytest.approx([focal, 0, width / 2, 0, focal, height / 2, 0, 0, 1])
