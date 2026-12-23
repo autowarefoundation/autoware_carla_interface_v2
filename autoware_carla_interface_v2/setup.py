@@ -30,6 +30,7 @@ setup(
             "hils_vehicle_interface = autoware_carla_interface_v2.hils_vehicle_interface:main",
             "hils_pacmod_ecu = autoware_carla_interface_v2.hils_pacmod_ecu:main",
             "hils_geo_map = autoware_carla_interface_v2.hils_geo_map:main",
+            "pedal_maps = autoware_carla_interface_v2.tools.pedal_maps:main",
         ],
     },
 )

@@ -240,8 +240,11 @@ ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interfa
   the CAN socket's loopback off, so no other process of the same PC hears it.
 - The pedal maps (`config/hils/mkz_{accel,brake}_map.csv`, through
   `raw_vehicle_cmd_converter_param_path`) are those of CARLA 1.0's `vehicle.lincoln.mkz`, measured
-  on a level straight of Town10HD_Opt by `tools/mkz_pedal_maps.py`, which also says how the runs
-  are turned into the table (median, smoothing over the gear changes, made monotonic).
+  on a straight of Town10HD_Opt with `ros2 run autoware_carla_interface_v2 pedal_maps measure
+  runs.jsonl --spawn-point 130` and `pedal_maps table runs.jsonl config/hils`
+  (`autoware_carla_interface_v2/tools/pedal_maps.py` says how the runs become the table: median,
+  smoothing over the gear changes, made monotonic). The maps follow the road's slight grade, which
+  OpenDRIVE does not show: another straight of the level gives maps up to 0.27 m/s^2 apart.
 - With `camera_device:=/dev/video10`, the bridge's traffic light camera
   (`traffic_light_camera` of `scenario-hils-pacmod.yaml`) feeds a v4l2loopback device, and
   `v4l2_camera` and Autoware's fine traffic light detector read it, as on a car. It needs hilspy
