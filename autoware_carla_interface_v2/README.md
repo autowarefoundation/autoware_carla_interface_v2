@@ -232,13 +232,24 @@ vcs import src < src/simulator/autoware_carla_interface_v2/autoware_carla_interf
 colcon build --symlink-install --packages-up-to pacmod3 pacmod_interface ros2_socketcan
 
 scenario-hils config/hils/scenario-hils-pacmod.yaml
-ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interface:=pacmod map_path:=...
+ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interface:=pacmod \
+  camera_device:=/dev/video10 map_path:=...
 ```
 
 - `pacmod.repos` also raises ros2_socketcan to 1.4.0: the sender of the version Autoware pins turns
   the CAN socket's loopback off, so no other process of the same PC hears it.
-- Tested over `vcan0` against a point-mass car, not yet in CARLA. The pedal maps
-  (`raw_vehicle_cmd_converter_param_path`) are the converter's defaults, not measured on CARLA's MKZ.
+- The pedal maps (`config/hils/mkz_{accel,brake}_map.csv`, through
+  `raw_vehicle_cmd_converter_param_path`) are those of CARLA 1.0's `vehicle.lincoln.mkz`, measured
+  on a level straight of Town10HD_Opt by `tools/mkz_pedal_maps.py`, which also says how the runs
+  are turned into the table (median, smoothing over the gear changes, made monotonic).
+- With `camera_device:=/dev/video10`, the bridge's traffic light camera
+  (`traffic_light_camera` of `scenario-hils-pacmod.yaml`) feeds a v4l2loopback device, and
+  `v4l2_camera` and Autoware's fine traffic light detector read it, as on a car. It needs hilspy
+  built with its `v4l2` feature (the published wheels leave it out) and v4l2loopback; without the
+  argument there is no camera, so pass `launch_traffic_light_module:=false`.
+- Run on Town10HD_Opt (CARLA 1.0) through autoware_carla_scenario: the right turn of
+  `intersection_passing/right_turn` from lanelet 3235 into 1281, with the camera; Autoware
+  recognized the light, drove through the PACMod stack, and the scenario passed after 30 s.
 
 ## Parameters
 
