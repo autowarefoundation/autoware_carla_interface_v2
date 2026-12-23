@@ -211,6 +211,49 @@ engages and drives the ego about 90 m to its goal at up to 4.3 m/s without a sto
 NDT and the EKF are within 10 ms of CARLA's ground truth. Known so far: the drive ends about
 5 m past the goal.
 
+### The vehicle through a real drive-by-wire stack (PACMod)
+
+`hils_vehicle_interface` speaks a CAN of this package's own. With `vehicle_interface:=pacmod`
+Autoware drives through the open vehicle stack of a car with an AutonomouStuff PACMod instead,
+the same packages such a car runs, and only the unit itself is simulated:
+
+```text
+control_cmd -> raw_vehicle_cmd_converter -> pacmod_interface -> pacmod3 -> ros2_socketcan
+   -> vcan0 (config/hils/pacmod.dbc) -> hils_pacmod_ecu -> (hils_vehicle.dbc) -> scenario-hils -> CARLA
+```
+
+`hils_pacmod_ecu` obeys commands only while enabled and arriving, shifts only at standstill with
+the brake on, limits the steering wheel's rate and turns it through the gear ratio
+`pacmod_interface` assumes. `hils_vehicle_interface` keeps the scenario's lifecycle alone
+(`lifecycle_only`). The bridge drives the pedals (`commands.mode: control`).
+
+```bash
+vcs import src < src/simulator/autoware_carla_interface_v2/autoware_carla_interface_v2/pacmod.repos
+colcon build --symlink-install --packages-up-to pacmod3 pacmod_interface ros2_socketcan
+
+scenario-hils config/hils/scenario-hils-pacmod.yaml
+ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interface:=pacmod \
+  camera_device:=/dev/video10 map_path:=...
+```
+
+- `pacmod.repos` also raises ros2_socketcan to 1.4.0: the sender of the version Autoware pins turns
+  the CAN socket's loopback off, so no other process of the same PC hears it.
+- The pedal maps (`config/hils/mkz_{accel,brake}_map.csv`, through
+  `raw_vehicle_cmd_converter_param_path`) are those of CARLA 1.0's `vehicle.lincoln.mkz`, measured
+  on a straight of Town10HD_Opt with `ros2 run autoware_carla_interface_v2 pedal_maps measure
+  runs.jsonl --spawn-point 130` and `pedal_maps table runs.jsonl config/hils`
+  (`autoware_carla_interface_v2/tools/pedal_maps.py` says how the runs become the table: median,
+  smoothing over the gear changes, made monotonic). The maps follow the road's slight grade, which
+  OpenDRIVE does not show: another straight of the level gives maps up to 0.27 m/s^2 apart.
+- With `camera_device:=/dev/video10`, the bridge's traffic light camera
+  (`traffic_light_camera` of `scenario-hils-pacmod.yaml`) feeds a v4l2loopback device, and
+  `v4l2_camera` and Autoware's fine traffic light detector read it, as on a car. It needs hilspy
+  built with its `v4l2` feature (the published wheels leave it out) and v4l2loopback; without the
+  argument there is no camera, so pass `launch_traffic_light_module:=false`.
+- Run on Town10HD_Opt (CARLA 1.0) through autoware_carla_scenario: the right turn of
+  `intersection_passing/right_turn` from lanelet 3235 into 1281, with the camera; Autoware
+  recognized the light, drove through the PACMod stack, and the scenario passed after 30 s.
+
 ## Parameters
 
 | Name                                                        | Default                                                          | Description                                                                                                                             |

@@ -1,0 +1,10 @@
+# The intrinsics of scenario-hils-pacmod.yaml's traffic_light_camera: CARLA's
+# ideal pinhole, 90 degrees over 1920 pixels.
+image_width: 1920
+image_height: 1080
+camera_name: traffic_light
+camera_matrix: {rows: 3, cols: 3, data: [960.0, 0.0, 960.0, 0.0, 960.0, 540.0, 0.0, 0.0, 1.0]}
+distortion_model: plumb_bob
+distortion_coefficients: {rows: 1, cols: 5, data: [0.0, 0.0, 0.0, 0.0, 0.0]}
+rectification_matrix: {rows: 3, cols: 3, data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]}
+projection_matrix: {rows: 3, cols: 4, data: [960.0, 0.0, 960.0, 0.0, 0.0, 960.0, 540.0, 0.0, 0.0, 0.0, 1.0, 0.0]}

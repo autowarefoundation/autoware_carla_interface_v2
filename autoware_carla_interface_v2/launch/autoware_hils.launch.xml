@@ -22,6 +22,14 @@
   <arg name="sensor_model" default="awsim_sensor_kit"/>
   <arg name="data_path" default="$(env HOME)/autoware_data/ml_models"/>
   <arg name="rviz" default="false"/>
+  <arg name="vehicle_interface" default="hils" description="hils: hils_vehicle_interface's own CAN messages (scenario-hils.yaml). pacmod: the vehicle stack of a car with a PACMod, on a simulated one (scenario-hils-pacmod.yaml; needs pacmod.repos)">
+    <choice value="hils"/>
+    <choice value="pacmod"/>
+  </arg>
+  <arg name="camera_device" default="" description="The traffic light camera's V4L2 device (scenario-hils-pacmod.yaml: /dev/video10); empty: no camera, so pass launch_traffic_light_module:=false"/>
+  <arg name="can_interface" default="vcan0" description="vehicle_interface:=pacmod: the interface of can_url"/>
+  <arg name="raw_vehicle_cmd_converter_param_path" default="$(find-pkg-share autoware_carla_interface_v2)/config/hils/raw_vehicle_cmd_converter.param.yaml"
+       description="vehicle_interface:=pacmod: the pedal maps, from acceleration to throttle and brake"/>
   <arg name="can_url" default="can://vcan0" description="The vehicle CAN the bridge writes (scenario-hils.yaml's vehicle_can)"/>
   <arg name="imu_can_interface" default="vcan0" description="The CAN the bridge writes the Tamagawa IMU's frames to (scenario-hils.yaml's imu_can)"/>
   <arg name="imu_frame_id" default="tamagawa/imu_link" description="The IMU's frame in the sensor kit, which the bridge sends its values in"/>
@@ -60,6 +68,23 @@
     </node>
   </group>
 
+  <!-- The traffic light camera: a V4L2 camera driver, on the device the bridge fills.
+       Not usb_cam: it refuses a v4l2loopback that does not report V4L2_CAP_TIMEPERFRAME,
+       as the one of Ubuntu's 6.8 kernel. -->
+  <group if="$(eval '&quot;$(var camera_device)&quot; != &quot;&quot;')">
+    <push-ros-namespace namespace="/sensing/camera/traffic_light"/>
+    <node pkg="v4l2_camera" exec="v4l2_camera_node" name="v4l2_camera" output="screen">
+      <param name="video_device" value="$(var camera_device)"/>
+      <param name="pixel_format" value="YUYV"/>
+      <param name="output_encoding" value="rgb8"/>
+      <param name="image_size" value="[1920, 1080]"/>
+      <param name="camera_frame_id" value="traffic_light_left_camera/camera_optical_link"/>
+      <param name="camera_info_url" value="package://autoware_carla_interface_v2/config/hils/traffic_light_camera_info.yaml"/>
+      <!-- Raw only: Autoware's decompressor would publish a compressed one on image_raw again -->
+      <param name="image_raw.enable_pub_plugins" value="['image_transport/raw']"/>
+    </node>
+  </group>
+
   <!-- The IMU: Autoware's own driver, on the bridge's Tamagawa CAN frames -->
   <group>
     <push-ros-namespace namespace="/sensing/imu"/>
@@ -84,6 +109,7 @@
 
   <!-- The vehicle interface: the CAN on Autoware's side -->
   <node pkg="autoware_carla_interface_v2" exec="hils_vehicle_interface" name="hils_vehicle_interface" output="screen">
+    <param name="lifecycle_only" value="$(eval '&quot;$(var vehicle_interface)&quot; == &quot;pacmod&quot;')"/>
     <param name="can_url" value="$(var can_url)"/>
     <param name="goal_set" value="$(var goal_set)"/>
     <param name="goal_x" value="$(var goal_x)"/>
@@ -91,6 +117,69 @@
     <param name="goal_yaw" value="$(var goal_yaw)"/>
     <param name="auto_engage" value="$(var auto_engage)"/>
   </node>
+
+  <!-- A car's own vehicle stack instead, for its PACMod drive-by-wire unit -->
+  <group if="$(eval '&quot;$(var vehicle_interface)&quot; == &quot;pacmod&quot;')">
+    <!-- The unit itself, simulated: the only part a car has in hardware -->
+    <node pkg="autoware_carla_interface_v2" exec="hils_pacmod_ecu" name="hils_pacmod_ecu" output="screen">
+      <param name="can_url" value="$(var can_url)"/>
+      <param from="$(find-pkg-share $(var vehicle_model)_description)/config/vehicle_info.param.yaml"/>
+    </node>
+    <!-- CAN <-> /pacmod/*: pacmod3.launch.xml's nodes, and the loopback it has no argument for: without
+         it the frames sent reach no other process of this PC (ros2_socketcan 1.4.0
+         or later, from pacmod.repos; before, its sender always turned it off) -->
+    <group>
+      <push-ros-namespace namespace="pacmod"/>
+      <include file="$(find-pkg-share ros2_socketcan)/launch/socket_can_bridge.launch.xml">
+        <arg name="interface" value="$(var can_interface)"/>
+        <arg name="enable_frame_loopback" value="true"/>
+      </include>
+      <node pkg="pacmod3" exec="pacmod3_driver" name="pacmod" output="screen">
+        <remap from="can_tx" to="from_can_bus"/>
+        <remap from="can_rx" to="to_can_bus"/>
+      </node>
+    </group>
+    <!-- /pacmod/* <-> Autoware -->
+    <node pkg="pacmod_interface" exec="pacmod_interface" name="pacmod_interface" output="screen">
+      <param from="$(find-pkg-share pacmod_interface)/config/pacmod.param.yaml"/>
+      <param from="$(find-pkg-share $(var vehicle_model)_description)/config/vehicle_info.param.yaml"/>
+      <remap from="input/control_mode_request" to="/control/control_mode_request"/>
+    </node>
+    <include file="$(find-pkg-share autoware_raw_vehicle_cmd_converter)/launch/raw_vehicle_converter.launch.xml">
+      <arg name="config_file" value="$(var raw_vehicle_cmd_converter_param_path)"/>
+    </include>
+  </group>
+
+  <!-- With the camera, traffic light recognition as on a car: the fine detector finds the
+       heads in the map's ROIs. e2e_simulator.launch.xml fixes the rough one, which
+       classifies the whole ROI and loses a head of some 10 pixels in it, and the fine
+       launch file is for the two cameras of another vehicle. So recognition is off there
+       (use_traffic_light_recognition is read by component_traffic_light.launch.xml) and
+       here for this camera. -->
+  <let name="use_traffic_light_recognition" value="$(eval '&quot;$(var camera_device)&quot; == &quot;&quot;')"/>
+  <group if="$(eval '&quot;$(var camera_device)&quot; != &quot;&quot;')">
+    <push-ros-namespace namespace="perception"/>
+    <push-ros-namespace namespace="traffic_light_recognition"/>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_detector_fine.launch.xml">
+        <arg name="camera_namespace" value="traffic_light"/>
+        <arg name="enable_image_decompressor" value="false"/>
+        <arg name="data_path" value="$(var data_path)"/>
+        <arg name="map_based_detector_param_path" value="$(find-pkg-share autoware_perception_config)/config/traffic_light_recognition/traffic_light_map_based_detector/base_traffic_light_map_based_detector.param.yaml"/>
+      </include>
+    </group>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_occlusion_predictor.launch.xml">
+        <arg name="camera_namespace" value="traffic_light"/>
+        <arg name="input/cloud" value="/sensing/lidar/top/pointcloud_raw_ex"/>
+      </include>
+    </group>
+    <group>
+      <include file="$(find-pkg-share autoware_perception_launch)/launch/traffic_light_recognition/traffic_light_fusion.launch.xml">
+        <arg name="camera_namespaces" value="[traffic_light]"/>
+      </include>
+    </group>
+  </group>
 
   <!-- Autoware, without a simulator interface: the vehicle is on the CAN -->
   <!-- Read by pose_twist_fusion_filter.launch.xml, which the localization component includes without arguments -->
