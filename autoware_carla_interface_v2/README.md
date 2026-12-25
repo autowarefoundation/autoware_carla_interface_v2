@@ -188,7 +188,7 @@ What the wall clock needs that sim time hides:
 ```bash
 # Once: the CAN (or `scenario-hils config/hils/scenario-hils.yaml --setup`)
 sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
-pip install "hilspy>=0.17.1,<0.18"        # the vehicle interface's CAN (and the bridge's: 0.17.1 paces LiDAR continuously; the GNSS needs the sbf codec's PosCovGeodetic and epoch, hakuturu583/hilspy feat/sbf-poscovgeodetic)
+rosdep install --from-paths src --ignore-src -y   # autoware-carla-scenario, and the hilspy it pins, for the vehicle interfaces' CAN
 
 # The bridge, resident (autoware_carla_scenario[hils]); CARLA 1.0 needs typesafe-carla 0.8.7
 TYPESAFE_CARLA_CARLA_REF=1.0 scenario-hils config/hils/scenario-hils.yaml
@@ -248,7 +248,7 @@ ros2 launch autoware_carla_interface_v2 autoware_hils.launch.xml vehicle_interfa
 - With `camera_device:=/dev/video10`, the bridge's traffic light camera
   (`traffic_light_camera` of `scenario-hils-pacmod.yaml`) feeds a v4l2loopback device, and
   `v4l2_camera` and Autoware's fine traffic light detector read it, as on a car. It needs hilspy
-  built with its `v4l2` feature (the published wheels leave it out) and v4l2loopback; without the
+  0.19.5 or later (whose Linux wheels have `v4l2://`) and v4l2loopback; without the
   argument there is no camera, so pass `launch_traffic_light_module:=false`.
 - Run on Town10HD_Opt (CARLA 1.0) through autoware_carla_scenario: the right turn of
   `intersection_passing/right_turn` from lanelet 3235 into 1281, with the camera; Autoware
